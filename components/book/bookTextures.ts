@@ -22,7 +22,7 @@ const GRID_LAYOUTS: Record<1 | 2 | 4, Slot[]> = {
   ],
 };
 
-import type { MediaItem } from '../../constants';
+import { isCutout, type MediaItem } from '../../constants';
 
 // A leaf carries its two textures AND the items that were composited onto each
 // side, in slot order, so a click on a page can be resolved back to the real
@@ -145,25 +145,34 @@ const coverTexture = (title: string, scale: number, color = '#0f172a'): string =
   return canvas.toDataURL('image/jpeg', 0.85);
 };
 
-/** Full-bleed image cover with optional title gradient overlay. */
-const imageCoverTexture = (img: HTMLImageElement, scale: number, title?: string): string => {
+/** Full-bleed covers by default. Cutouts use the same paper as interior pages. */
+const imageCoverTexture = (img: HTMLImageElement, scale: number, cutout: boolean, title?: string): string => {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(PAGE_W * scale);
   canvas.height = Math.round(PAGE_H * scale);
   const ctx = canvas.getContext('2d')!;
   ctx.scale(scale, scale);
-  // Cover-crop: scale so image fills the entire page
-  const imgScale = Math.max(PAGE_W / img.width, PAGE_H / img.height);
+  // Fill before JPEG encoding so clear pixels never turn black. Reserve title space.
+  const artH = cutout && title ? PAGE_H * 0.7 : PAGE_H;
+  if (cutout) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+  }
+  const imgScale = cutout
+    ? Math.min((PAGE_W - 2 * PAD) / img.width, (artH - 2 * PAD) / img.height)
+    : Math.max(PAGE_W / img.width, PAGE_H / img.height);
   const dw = img.width * imgScale;
   const dh = img.height * imgScale;
-  ctx.drawImage(img, (PAGE_W - dw) / 2, (PAGE_H - dh) / 2, dw, dh);
-  if (title) {
+  ctx.drawImage(img, (PAGE_W - dw) / 2, (artH - dh) / 2, dw, dh);
+  if (title && !cutout) {
     const grad = ctx.createLinearGradient(0, PAGE_H * 0.65, 0, PAGE_H);
     grad.addColorStop(0, 'transparent');
     grad.addColorStop(1, 'rgba(0,0,0,0.65)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, PAGE_H * 0.65, PAGE_W, PAGE_H * 0.35);
-    ctx.fillStyle = '#ffffff';
+  }
+  if (title) {
+    ctx.fillStyle = cutout ? '#0f172a' : '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `600 ${Math.round(PAGE_W * 0.09)}px Inter, sans-serif`;
@@ -228,8 +237,8 @@ export const buildBookLeaves = async (
   const backE = valid.length >= 3 ? valid[valid.length - 1] : null;
   const interior = backE ? valid.slice(1, -1) : valid.slice(coverE ? 1 : 0);
 
-  const frontCover = coverE ? imageCoverTexture(coverE.img, scale, title) : coverTexture(title, scale);
-  const backCover = backE ? imageCoverTexture(backE.img, scale) : blankTexture(scale);
+  const frontCover = coverE ? imageCoverTexture(coverE.img, scale, isCutout(coverE.item), title) : coverTexture(title, scale);
+  const backCover = backE ? imageCoverTexture(backE.img, scale, isCutout(backE.item)) : blankTexture(scale);
 
   const interiorGroups = chunk(interior, perPage);
   const contentSides = interiorGroups.map((group) =>

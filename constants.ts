@@ -388,6 +388,9 @@ export interface MediaItem {
   embedUrl?: string;
   fallbackPreview?: string; // optional still image used when preview/video fails
 
+  // A transparent still can opt out of the card frame in saved gallery data.
+  cutout?: boolean;
+  alt?: string;
   aspectRatio?: number;
   title?: string;
   description?: string;
@@ -414,6 +417,9 @@ export interface MediaItem {
     rotation?: number;
   };
 }
+
+export const isCutout = (item: MediaItem): boolean =>
+  item.kind === 'image' && item.cutout === true;
 
 /** A blank text block for the freeform layout editor. */
 export const createTextItem = (text = 'New text'): MediaItem => ({

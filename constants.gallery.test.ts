@@ -4,7 +4,29 @@ import {
   getSphereCoordinates,
   getCarouselCoordinates,
   createMediaItem,
+  isCutout,
+  mergeMediaItems,
 } from './constants';
+
+describe('cutout images', () => {
+  const drive = createMediaItem('https://drive.google.com/file/d/1234567890abcdefghijklmn/view')!;
+
+  it('requires an explicit image flag and preserves it through URL-list edits', () => {
+    expect(isCutout(drive)).toBe(false);
+    expect(isCutout({ ...drive, cutout: false })).toBe(false);
+    expect(isCutout(createMediaItem('https://example.org/art.png?token=test')!)).toBe(false);
+    const [kept] = mergeMediaItems([{ ...drive, cutout: true }], [drive.originalUrl]);
+    expect(isCutout(kept)).toBe(true);
+    expect(kept.previewUrl).toBe(drive.previewUrl);
+    expect(kept.fullUrl).toBe(drive.fullUrl);
+  });
+
+  it('keeps non-image media unchanged', () => {
+    for (const kind of ['text', 'video', 'embed'] as const) {
+      expect(isCutout({ ...drive, kind, cutout: true })).toBe(false);
+    }
+  });
+});
 
 type P = { position: [number, number, number] };
 const dist = (a: P, b: P) =>

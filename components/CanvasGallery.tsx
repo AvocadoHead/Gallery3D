@@ -1,6 +1,6 @@
 import ResilientImage from './ResilientImage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MediaItem, TITLE_SIZE_PX, createTextItem } from '../constants';
+import { isCutout, MediaItem, TITLE_SIZE_PX, createTextItem } from '../constants';
 import type { TitleStyle } from './FloatingGallery';
 import AnimatedVideoThumbnail, { useAnimatedVideoPreviewSource, getYouTubeId, youTubePreviewSrc } from './VideoThumbnail';
 
@@ -25,9 +25,10 @@ const clamp = (min: number, max: number, v: number) => Math.min(max, Math.max(mi
 
 /* ---------- media thumb (shared by both modes) ---------- */
 const ItemMedia: React.FC<{ item: MediaItem; titleDefaults: TitleStyle; previewActive?: boolean; onRatio?: (ratio: number) => void }> = ({ item, titleDefaults, previewActive = false, onRatio }) => {
+  const cutout = isCutout(item);
   const [videoFailed, setVideoFailed] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const active = previewActive || hovered;
+  const active = !cutout && (previewActive || hovered);
   const videoPreviewSource = useAnimatedVideoPreviewSource(item, active);
   // YouTube: real motion via a muted embed on hover only (see VideoThumbnail.tsx
   // for why an animated thumbnail isn't reliable).
@@ -54,7 +55,8 @@ const ItemMedia: React.FC<{ item: MediaItem; titleDefaults: TitleStyle; previewA
   const thumb = item.fallbackPreview || item.previewUrl || item.fullUrl;
   return (
     <div
-      className="w-full h-full rounded-xl overflow-hidden bg-gray-50 relative"
+      title={cutout ? item.title : undefined}
+      className={cutout ? 'w-full h-full relative' : 'w-full h-full rounded-xl overflow-hidden bg-gray-50 relative'}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setHovered(true)}
@@ -71,8 +73,8 @@ const ItemMedia: React.FC<{ item: MediaItem; titleDefaults: TitleStyle; previewA
       ) : (
         <ResilientImage
           src={thumb}
-          alt={item.title || 'art'}
-          className="w-full h-full object-cover"
+          alt={(cutout && item.alt) || item.title || 'art'}
+          className={cutout ? 'w-full h-full object-contain' : 'w-full h-full object-cover'}
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
@@ -99,7 +101,7 @@ const ItemMedia: React.FC<{ item: MediaItem; titleDefaults: TitleStyle; previewA
           <svg className="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
         </div>
       )}
-      {item.title && (
+      {!cutout && item.title && (
         <div className="absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/70 to-transparent pointer-events-none">
           <span className="block truncate text-white text-sm font-semibold">{item.title}</span>
         </div>
@@ -248,7 +250,10 @@ const CanvasGallery: React.FC<CanvasGalleryProps> = ({
   };
 
   const renderGrid = () => (
-    <div className="w-full h-full overflow-y-auto no-scrollbar px-4 pt-28 pb-28">
+    // The fixed header and gallery controls extend below the default grid inset.
+    <div className={`w-full h-full overflow-y-auto no-scrollbar px-4 pb-28 ${
+      items.some(isCutout) ? 'pt-[calc(max(2rem,env(safe-area-inset-top))+11rem)]' : 'pt-28'
+    }`}>
       <div className="flex flex-wrap justify-center items-start max-w-6xl mx-auto" style={{ gap }}>
         {items.map((item, i) => {
           const w = box(item).w;
@@ -266,7 +271,7 @@ const CanvasGallery: React.FC<CanvasGalleryProps> = ({
                 setSelected(new Set([item.id]));
               }}
               onDoubleClick={() => { if (editable && item.kind === 'text') setEditingText(item.id); }}
-              className={`relative rounded-2xl bg-white p-2 shadow-lg transition-shadow ${editable ? 'cursor-move' : 'cursor-pointer'} ${isSel ? 'ring-2 ring-blue-500' : ''}`}
+              className={`relative ${isCutout(item) ? 'py-2' : 'rounded-2xl bg-white p-2 shadow-lg'} transition-shadow ${editable ? 'cursor-move' : 'cursor-pointer'} ${isSel ? 'ring-2 ring-blue-500' : ''}`}
               style={{ width: w, height: box(item).h + 16 }}
             >
               {editingText === item.id ? (
@@ -467,7 +472,7 @@ const CanvasGallery: React.FC<CanvasGalleryProps> = ({
                 data-item={item.id}
                 onClick={() => { if (!editable && item.kind !== 'text') onSelect(item); }}
                 onDoubleClick={() => { if (editable && item.kind === 'text') setEditingText(item.id); }}
-                className={`absolute rounded-2xl bg-white p-2 shadow-lg ${editable ? 'cursor-move' : 'cursor-pointer'} ${isSel ? 'ring-2 ring-blue-500' : ''}`}
+                className={`absolute ${isCutout(item) ? 'py-2' : 'rounded-2xl bg-white p-2 shadow-lg'} ${editable ? 'cursor-move' : 'cursor-pointer'} ${isSel ? 'ring-2 ring-blue-500' : ''}`}
                 style={{
                   left: b.x, top: b.y, width: b.w, height: b.h + 16,
                   zIndex: item.canvas?.z ?? 1,

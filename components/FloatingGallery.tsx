@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { OrbitControls, Float, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import {
+  isCutout,
   getSphereCoordinates,
   getCarouselCoordinates,
   getGalleryRadius,
@@ -72,12 +73,13 @@ const GalleryItem = ({
   const [hovered, setHover] = useState(false);
   const [loaded, setLoaded] = useState(item.kind === 'text');
   const [mounted, setMounted] = useState(false);
+  const cutout = isCutout(item);
   const [videoFailed, setVideoFailed] = useState(false);
   // Auto-animate only the first few cards; the rest animate on hover. Each Drive
   // video preview streams through the single rate-limited Google API key, so a
   // big initial burst (was 12) tipped the key over and ALL loops fell back to
   // static. Fewer concurrent streams = the loops that do run actually load.
-  const previewActive = hovered || index < EAGER_PREVIEW_COUNT;
+  const previewActive = !cutout && (hovered || index < EAGER_PREVIEW_COUNT);
   const videoPreviewSource = useAnimatedVideoPreviewSource(item, previewActive);
   // YouTube: real motion via a muted embed, but ONLY while actually hovered —
   // never auto-mounted for the first-N, so we never spin up a wall of iframes.
@@ -213,8 +215,8 @@ const GalleryItem = ({
       <>
         <ResilientImage
           src={thumb}
-          alt={item.title || 'art'}
-          className={`w-full h-full object-contain rounded-xl ${loaded ? 'opacity-100' : 'opacity-0'}`}
+          alt={(cutout && item.alt) || item.title || 'art'}
+          className={`w-full h-full object-contain ${cutout ? '' : 'rounded-xl'} ${loaded ? 'opacity-100' : 'opacity-0'}`}
           loading={index < 6 ? "eager" : "lazy"}
           decoding="async"
           referrerPolicy="no-referrer"
@@ -274,19 +276,20 @@ const GalleryItem = ({
         }}
       >
         <div
-          className={`
+          title={cutout ? item.title : undefined}
+          className={cutout ? 'w-full h-full' : `
             w-full h-full bg-white rounded-2xl p-2
             transition-shadow duration-300
             ${hovered && !clearing ? 'shadow-[0_20px_50px_rgba(0,0,0,0.25)] ring-2 ring-white/50' : 'shadow-lg'}
           `}
         >
-          <div className="w-full h-full rounded-xl overflow-hidden bg-gray-50 relative">
+          <div className={cutout ? 'w-full h-full relative' : 'w-full h-full rounded-xl overflow-hidden bg-gray-50 relative'}>
             {renderMedia()}
             {/* Loading spinner for stills only. Video cards keep their still
                 thumbnail visible underneath, so a white spinner would just
                 hide it and re-introduce the blank flash. */}
             {!loaded && !showVideoFrame && (
-              <div className="absolute inset-0 flex items-center justify-center bg-white/40">
+              <div className={`absolute inset-0 flex items-center justify-center ${cutout ? '' : 'bg-white/40'}`}>
                 <div className="w-7 h-7 border-2 border-gray-200 border-t-slate-500 rounded-full animate-spin" />
               </div>
             )}
@@ -299,7 +302,7 @@ const GalleryItem = ({
             )}
 
             {/* Title caption on hover */}
-            {item.title && (
+            {!cutout && item.title && (
               <div
                 className={`absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/70 to-transparent transition-opacity duration-200 pointer-events-none ${
                   hovered ? 'opacity-100' : 'opacity-0'

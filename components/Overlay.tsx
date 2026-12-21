@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useState, useMemo, useRef, useCallback } from 'react';
-import { MediaItem, TITLE_SIZE_PX } from '../constants';
+import { isCutout, MediaItem, TITLE_SIZE_PX } from '../constants';
 
 const GOOGLE_API_KEY = import.meta.env.VITE_GOOGLE_API_KEY;
 const MIN_SCALE = 1;
@@ -92,7 +92,8 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
     setDriveMode('loading');
 
     const isDrive = artwork.fullUrl.includes('drive.google.com') || (artwork as any).provider === 'gdrive';
-    if (!isDrive) { setDriveMode('image'); return; }
+    // Marked stills are known images. A timed-out Drive probe would open the framed player.
+    if (!isDrive || isCutout(artwork)) { setDriveMode('image'); return; }
 
     // NOTE: every Drive item is parsed as kind:'image' upstream (the real type
     // isn't known without asking Drive), so we resolve it here — from the cache
@@ -230,6 +231,7 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
     if (isDrive) {
       const id = extractDriveId(url) || extractDriveId((artwork as any).embedUrl);
       if (id) {
+        if (isCutout(artwork) && driveMode !== 'iframe') return { type: 'image', src: artwork.fullUrl };
         if (driveMode === 'loading') return { type: 'loading' };
         if (driveMode === 'video') {
             // Actual video bytes have no fast free equivalent — this has to go
@@ -263,6 +265,13 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
 
   if (!artwork || !config) return null;
 
+  const cutout = isCutout(artwork);
+  const stillClass = cutout
+    ? 'max-w-[90vw] sm:max-w-[calc(100vw-9rem)] max-h-[calc(100dvh-9rem)] w-auto h-auto object-contain block select-none'
+    : 'max-w-[90vw] max-h-[85vh] w-auto h-auto object-contain rounded-lg shadow-2xl block select-none';
+  const arrowPosition = cutout
+    ? 'bottom-3 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2'
+    : 'top-1/2 -translate-y-1/2';
   const isZoomed = scale > MIN_SCALE;
   const mediaRevealStyle: React.CSSProperties = {
     opacity: mediaReady ? 1 : 0,
@@ -286,7 +295,7 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
 
       {/* Backdrop */}
       <div
-        className={`absolute inset-0 bg-black/20 backdrop-blur-sm transition-opacity duration-300 ${visible ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute inset-0 ${cutout ? 'bg-slate-950/70 backdrop-blur-2xl' : 'bg-black/20 backdrop-blur-sm'} transition-opacity duration-300 ${visible ? 'opacity-100' : 'opacity-0'}`}
         onClick={onClose}
       />
 
@@ -307,7 +316,7 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
         {hasPrev && (
           <button
             onClick={() => goTo(currentIndex - 1)}
-            className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-auto p-3 rounded-full bg-white/10 text-white hover:bg-white/25 active:scale-95 transition z-50 backdrop-blur-md shadow-lg"
+            className={`absolute left-3 ${arrowPosition} pointer-events-auto p-3 rounded-full bg-white/10 text-white hover:bg-white/25 active:scale-95 transition z-50 backdrop-blur-md shadow-lg`}
             aria-label="Previous"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
@@ -318,7 +327,7 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
         {hasNext && (
           <button
             onClick={() => goTo(currentIndex + 1)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-auto p-3 rounded-full bg-white/10 text-white hover:bg-white/25 active:scale-95 transition z-50 backdrop-blur-md shadow-lg"
+            className={`absolute right-3 ${arrowPosition} pointer-events-auto p-3 rounded-full bg-white/10 text-white hover:bg-white/25 active:scale-95 transition z-50 backdrop-blur-md shadow-lg`}
             aria-label="Next"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
@@ -357,7 +366,7 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
                   src={artwork.previewUrl}
                   alt=""
                   aria-hidden
-                  className="max-w-[90vw] max-h-[85vh] w-auto h-auto object-contain rounded-lg shadow-2xl block select-none"
+                  className={stillClass}
                   style={{ filter: 'blur(2px)' }}
                   draggable={false}
                 />
@@ -418,14 +427,15 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
                   transition: isDragging ? 'none' : 'transform 0.12s ease-out',
                 }}
               >
-                {/* Low-res preview: instant, and sizes the box */}
+                {/* The preview sizes the box. Hide it under cutouts to avoid doubling alpha. */}
                 <img
                   src={artwork.previewUrl || config.src}
                   alt=""
                   aria-hidden
-                  className="max-w-[90vw] max-h-[85vh] w-auto h-auto object-contain rounded-lg shadow-2xl block select-none"
+                  className={stillClass}
                   draggable={false}
                   style={{
+                    visibility: cutout && mediaReady ? 'hidden' : undefined,
                     filter: mediaReady ? 'blur(0px)' : 'blur(6px)',
                     transition: 'filter 300ms ease-out',
                   }}
@@ -433,12 +443,20 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
                 {/* Full-res: fades in over the preview once decoded */}
                 <img
                   src={config.src}
-                  alt={artwork.title || 'Artwork'}
-                  className="absolute inset-0 w-full h-full object-contain rounded-lg block select-none"
+                  alt={(cutout && artwork.alt) || artwork.title || 'Artwork'}
+                  className={`absolute inset-0 w-full h-full object-contain block select-none ${cutout ? '' : 'rounded-lg'}`}
                   draggable={false}
-                  style={{ opacity: mediaReady ? 1 : 0, transition: 'opacity 400ms ease-out' }}
+                  style={{ opacity: mediaReady ? 1 : 0, transition: cutout ? 'none' : 'opacity 400ms ease-out' }}
                   onLoad={() => setMediaReady(true)}
-                  onError={() => { setMediaReady(false); setDriveMode('iframe'); }}
+                  onError={(event) => {
+                    const image = event.currentTarget;
+                    if (cutout && artwork.previewUrl && image.getAttribute('src') !== artwork.previewUrl) {
+                      image.src = artwork.previewUrl;
+                      return;
+                    }
+                    setMediaReady(false);
+                    setDriveMode('iframe');
+                  }}
                 />
               </div>
             </div>

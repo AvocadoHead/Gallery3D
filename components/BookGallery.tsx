@@ -1,7 +1,7 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Environment, Float, OrbitControls, useProgress } from '@react-three/drei';
-import { MediaItem } from '../constants';
+import { isCutout, MediaItem } from '../constants';
 import type { TitleStyle } from './FloatingGallery';
 import { Book } from './book/Book';
 import { buildBookLeaves, BookLeaf } from './book/bookTextures';
@@ -133,7 +133,10 @@ const BookGallery: React.FC<BookGalleryProps> = ({ items, onSelect, perPage, tit
     [items],
   );
 
-  const urlKey = useMemo(() => entries.map((e) => e.url).join('|'), [entries]);
+  const urlKey = useMemo(
+    () => entries.map((e) => isCutout(e.item) ? `cutout:${e.url}` : e.url).join('|'),
+    [entries],
+  );
 
   useEffect(() => {
     let alive = true;
