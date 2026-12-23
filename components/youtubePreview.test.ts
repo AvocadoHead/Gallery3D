@@ -24,6 +24,12 @@ describe('aspectFromLuma (YouTube hqdefault bars)', () => {
   it('an all-dark frame is undecidable', () => {
     expect(aspectFromLuma(new Uint8ClampedArray(W * H), W, H)).toBeNull();
   });
+  it('a dark shot with soft dark edges is not a Short', () => {
+    // picture fades to near-black at the sides: inner columns stay dim
+    const a = frame(W, H, { l: 28, t: 0, r: 28, b: 0 });
+    for (let y = 0; y < H; y++) for (let x = 28; x < W - 28; x++) a[y * W + x] = 30 + (x % 5);
+    expect(aspectFromLuma(a, W, H)).toBeNull();
+  });
   it('a one-sided dark edge is not a bar', () => {
     expect(aspectFromLuma(frame(W, H, { l: 0, t: 20, r: 0, b: 0 }), W, H)).toBeNull();
   });

@@ -32,7 +32,7 @@ const snapRatio = (r: number): number | null => {
   return bestErr < 0.06 ? best : null;
 };
 
-const LS_KEY = 'aether.ytAspect.v1';
+const LS_KEY = 'aether.ytAspect.v2';
 const measured = new Map<string, number | null>();
 const inflight = new Map<string, Promise<number | null>>();
 try {
@@ -68,6 +68,14 @@ export const aspectFromLuma = (luma: Uint8ClampedArray | number[], W: number, H:
   let right = 0; while (right < W && colDark(W - 1 - right, top, H - bottom)) right++;
   // Real bars are symmetric; a dark edge in the picture itself usually isn't.
   if (Math.abs(top - bottom) > 2 || Math.abs(left - right) > 2) return null;
+  // A real bar ends at a visible edge: the first picture row/column next to
+  // it has light in it. A dark shot fading to black has no such edge, so it
+  // can't be told apart from bars — keep the saved shape instead.
+  const rowLight = (y: number) => { let m = 0; for (let x = left; x < W - right; x++) m = Math.max(m, luma[y * W + x]); return m; };
+  const colLight = (x: number) => { let m = 0; for (let y = top; y < H - bottom; y++) m = Math.max(m, luma[y * W + x]); return m; };
+  const EDGE = 90;
+  if (top > 1 && (rowLight(top) < EDGE || rowLight(H - 1 - bottom) < EDGE)) return null;
+  if (left > 1 && (colLight(left) < EDGE || colLight(W - 1 - right) < EDGE)) return null;
   const w = W - left - right;
   const h = H - top - bottom;
   if (w <= 0 || h <= 0) return null;
