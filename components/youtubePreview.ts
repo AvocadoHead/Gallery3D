@@ -21,7 +21,7 @@ import { getYouTubeId } from './VideoThumbnail';
    3. The item's saved aspectRatio (16:9 for links pasted so far).
 */
 
-const STANDARD_RATIOS = [16 / 9, 4 / 3, 1, 9 / 16, 3 / 4, 21 / 9, 2.39, 1.85];
+const STANDARD_RATIOS = [16 / 9, 4 / 3, 1, 9 / 16, 3 / 4, 21 / 9, 2.39, 1.85, 2, 1.5, 2 / 3];
 const snapRatio = (r: number): number | null => {
   let best = 0;
   let bestErr = Infinity;
@@ -32,7 +32,7 @@ const snapRatio = (r: number): number | null => {
   return bestErr < 0.06 ? best : null;
 };
 
-const LS_KEY = 'aether.ytAspect.v2';
+const LS_KEY = 'aether.ytAspect.v3';
 const measured = new Map<string, number | null>();
 const inflight = new Map<string, Promise<number | null>>();
 try {
@@ -73,13 +73,19 @@ export const aspectFromLuma = (luma: Uint8ClampedArray | number[], W: number, H:
   // can't be told apart from bars — keep the saved shape instead.
   const rowLight = (y: number) => { let m = 0; for (let x = left; x < W - right; x++) m = Math.max(m, luma[y * W + x]); return m; };
   const colLight = (x: number) => { let m = 0; for (let y = top; y < H - bottom; y++) m = Math.max(m, luma[y * W + x]); return m; };
-  const EDGE = 90;
-  if (top > 1 && (rowLight(top) < EDGE || rowLight(H - 1 - bottom) < EDGE)) return null;
-  if (left > 1 && (colLight(left) < EDGE || colLight(W - 1 - right) < EDGE)) return null;
   const w = W - left - right;
   const h = H - top - bottom;
   if (w <= 0 || h <= 0) return null;
-  return snapRatio(w / h);
+  const raw = w / h;
+  const snapped = snapRatio(raw);
+  // A shape that lands on a standard ratio needs only a modest edge; an
+  // unusual one (a creator's own crop) needs a clearly lit edge to be trusted.
+  const EDGE = snapped ? 60 : 90;
+  const edgeEnds = (y: number) => rowLight(y) >= EDGE;
+  if (top > 1 && (!edgeEnds(top) || !edgeEnds(H - 1 - bottom))) return null;
+  if (left > 1 && (colLight(left) < EDGE || colLight(W - 1 - right) < EDGE)) return null;
+  if (snapped) return snapped;
+  return raw > 0.4 && raw < 3 ? Math.round(raw * 100) / 100 : null;
 };
 
 export const measureYouTubeAspect = (id: string): Promise<number | null> => {

@@ -33,4 +33,12 @@ describe('aspectFromLuma (YouTube hqdefault bars)', () => {
   it('a one-sided dark edge is not a bar', () => {
     expect(aspectFromLuma(frame(W, H, { l: 0, t: 20, r: 0, b: 0 }), W, H)).toBeNull();
   });
+  it('2:1 video inside the 4:3 thumbnail → 2:1, not left at 16:9', () => {
+    expect(aspectFromLuma(frame(W, H, { l: 0, t: 12, r: 0, b: 12 }), W, H)).toBeCloseTo(2);
+  });
+  it('a standard shape with a dim first picture row still counts', () => {
+    const a = frame(W, H, { l: 0, t: 9, r: 0, b: 9 });
+    for (const y of [9, H - 10]) for (let x = 0; x < W; x++) a[y * W + x] = 30 + (x % 40);
+    expect(aspectFromLuma(a, W, H)).toBeCloseTo(16 / 9);
+  });
 });
