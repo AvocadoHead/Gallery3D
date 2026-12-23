@@ -491,7 +491,9 @@ export const createMediaItem = (raw: string): MediaItem | null => {
       previewUrl: `https://img.youtube.com/vi/${yt}/hqdefault.jpg`,
       fullUrl: `https://www.youtube.com/embed/${yt}`,
       embedUrl: `https://www.youtube.com/embed/${yt}`,
-      aspectRatio: 16 / 9,
+      // Shorts are vertical; everything else starts at 16:9 and the card
+      // measures the true shape from the thumbnail (components/youtubePreview.ts).
+      aspectRatio: /youtube\.com\/shorts\//.test(input) ? 9 / 16 : 16 / 9,
     };
   }
 

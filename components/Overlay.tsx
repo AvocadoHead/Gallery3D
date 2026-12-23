@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useState, useMemo, useRef, useCallback } from 'react';
 import { isCutout, MediaItem, TITLE_SIZE_PX } from '../constants';
+import { getYouTubeId } from './VideoThumbnail';
+import { declaredYouTubeAspect, measureYouTubeAspect } from './youtubePreview';
 
 const GOOGLE_API_KEY = import.meta.env.VITE_GOOGLE_API_KEY;
 const MIN_SCALE = 1;
@@ -40,6 +42,17 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
   const [panX, setPanX] = useState(0);
   const [panY, setPanY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  // The lightbox player box takes the video's own shape (4:3 and Shorts were
+  // shown pillarboxed inside a fixed 16:9 box).
+  const [ytAspect, setYtAspect] = useState<number | null>(null);
+  useEffect(() => {
+    const id = artwork ? getYouTubeId(artwork) : null;
+    if (!artwork || !id) { setYtAspect(null); return; }
+    let alive = true;
+    setYtAspect(declaredYouTubeAspect(artwork));
+    measureYouTubeAspect(id).then((r) => { if (alive && r) setYtAspect(r); });
+    return () => { alive = false; };
+  }, [artwork]);
   const dragStart = useRef({ x: 0, y: 0 });
   const pinchDist = useRef<number | null>(null);
   const imgWrapRef = useRef<HTMLDivElement>(null);
@@ -380,13 +393,15 @@ const Overlay: React.FC<OverlayProps> = ({ artwork, items = [], onNavigate, onCl
           ) : config.type === 'iframe' ? (
             <div
               className={`bg-black shadow-2xl rounded-lg overflow-hidden ${
-                config.ratio === 'fixed'
+                config.ratio === 'fixed' && ytAspect && ytAspect < 1.5
+                  ? 'w-auto h-[80vh] max-w-[90vw]'
+                  : config.ratio === 'fixed'
                   ? 'w-[90vw] max-w-7xl aspect-video max-h-[80vh]'
                   : config.ratio === 'tiktok'
                   ? 'w-auto h-[85vh] aspect-[9/16] max-w-[90vw]'
                   : 'w-[90vw] h-[80vh] max-w-7xl'
               }`}
-              style={mediaRevealStyle}
+              style={config.ratio === 'fixed' && ytAspect && ytAspect < 1.5 ? { ...mediaRevealStyle, aspectRatio: String(ytAspect) } : mediaRevealStyle}
             >
               <iframe src={config.src} title="Content" className="w-full h-full border-0" allow="autoplay; encrypted-media; fullscreen" allowFullScreen onLoad={() => setMediaReady(true)} />
             </div>

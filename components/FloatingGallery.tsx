@@ -1,6 +1,8 @@
 import ResilientImage from './ResilientImage';
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
+import YouTubeCard from './YouTubeCard';
+import { useYouTubeAspect, usePreviewSlot, reportPreviewScore, autoPreviewEnabled } from './youtubePreview';
 import { OrbitControls, Float, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import {
@@ -11,7 +13,7 @@ import {
   MediaItem,
   TITLE_SIZE_PX,
 } from '../constants';
-import { loopVideoFirstSecond, useAnimatedVideoPreviewSource, getYouTubeId, youTubePreviewSrc } from './VideoThumbnail';
+import { loopVideoFirstSecond, useAnimatedVideoPreviewSource, getYouTubeId } from './VideoThumbnail';
 
 // How many cards auto-stream their video preview on load (the rest wait for
 // hover). Each stream goes through the single rate-limited Google API key, so
@@ -81,10 +83,15 @@ const GalleryItem = ({
   // static. Fewer concurrent streams = the loops that do run actually load.
   const previewActive = !cutout && (hovered || index < EAGER_PREVIEW_COUNT);
   const videoPreviewSource = useAnimatedVideoPreviewSource(item, previewActive);
-  // YouTube: real motion via a muted embed, but ONLY while actually hovered —
-  // never auto-mounted for the first-N, so we never spin up a wall of iframes.
+  // YouTube: the card takes the video's own shape (no baked-in bars), and a
+  // muted preview plays on hover OR when this card holds one of the few
+  // "nearest the viewer" slots — the only way touch screens ever see motion.
   const youTubeId = getYouTubeId(item);
-  const ytPreview = hovered && youTubeId ? youTubePreviewSrc(youTubeId) : '';
+  const ytAspect = useYouTubeAspect(item);
+  const ytSlot = usePreviewSlot(item.id, !!youTubeId && !clearing);
+  const ytPlaying = !!youTubeId && (hovered || ytSlot);
+  const projected = useRef(new THREE.Vector3());
+  const frameTick = useRef(index % 12);
 
   // Direct videos and detected Google Drive videos render as a short muted
   // loop in card space, like a lightweight GIF preview. Full playback still
@@ -130,16 +137,29 @@ const GalleryItem = ({
   useFrame((state) => {
     if (!groupRef.current) return;
     groupRef.current.lookAt(state.camera.position);
+    // Every ~12 frames, a YouTube card reports how close it is to the viewer
+    // (null when behind the camera or off-screen) for the preview slots.
+    if (!youTubeId || !autoPreviewEnabled) return;
+    frameTick.current = (frameTick.current + 1) % 12;
+    if (frameTick.current !== 0) return;
+    const v = groupRef.current.getWorldPosition(projected.current);
+    const dist = v.distanceTo(state.camera.position);
+    v.project(state.camera);
+    const onScreen = v.z < 1 && Math.abs(v.x) < 0.85 && Math.abs(v.y) < 0.85;
+    reportPreviewScore(item.id, onScreen && mounted && !clearing ? dist : null);
   });
 
   useEffect(() => {
     setComputedSize((prev) => {
+      if (ytAspect) return normalizeSize(ytAspect, effectiveScale);
       const aspect = prev.width && prev.height ? prev.width / prev.height : item.aspectRatio;
       return normalizeSize(aspect, effectiveScale);
     });
-  }, [effectiveScale, item.aspectRatio]);
+  }, [effectiveScale, item.aspectRatio, ytAspect]);
 
   const handleSize = (width: number, height: number) => {
+    // A YouTube thumbnail is always 4:3 with bars, so never size from it.
+    if (ytAspect) return;
     const aspect = width && height ? width / height : undefined;
     setComputedSize(normalizeSize(aspect, effectiveScale));
   };
@@ -211,6 +231,19 @@ const GalleryItem = ({
       );
     }
 
+    if (youTubeId && ytAspect) {
+      return (
+        <YouTubeCard
+          id={youTubeId}
+          aspect={ytAspect}
+          title={item.title}
+          playing={ytPlaying}
+          eager={index < 6}
+          onPosterLoad={() => setLoaded(true)}
+        />
+      );
+    }
+
     return (
       <>
         <ResilientImage
@@ -228,18 +261,6 @@ const GalleryItem = ({
           onError={() => setLoaded(true)}
           draggable={false}
         />
-        {ytPreview && (
-          // Muted autoplay embed layered over the poster while hovered. It's
-          // pointer-events:none so a click still reaches the card and opens the
-          // lightbox rather than being swallowed by the iframe.
-          <iframe
-            src={ytPreview}
-            title={item.title || 'YouTube preview'}
-            className="absolute inset-0 w-full h-full rounded-xl pointer-events-none border-0"
-            allow="autoplay; encrypted-media"
-            loading="lazy"
-          />
-        )}
       </>
     );
   };

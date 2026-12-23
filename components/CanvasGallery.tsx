@@ -2,7 +2,9 @@ import ResilientImage from './ResilientImage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { isCutout, MediaItem, TITLE_SIZE_PX, createTextItem } from '../constants';
 import type { TitleStyle } from './FloatingGallery';
-import AnimatedVideoThumbnail, { useAnimatedVideoPreviewSource, getYouTubeId, youTubePreviewSrc } from './VideoThumbnail';
+import AnimatedVideoThumbnail, { useAnimatedVideoPreviewSource, getYouTubeId } from './VideoThumbnail';
+import YouTubeCard from './YouTubeCard';
+import { useYouTubeAspect, usePreviewSlot, reportPreviewScore, autoPreviewEnabled } from './youtubePreview';
 
 export type CanvasMode = 'grid' | 'free';
 
@@ -30,14 +32,41 @@ const ItemMedia: React.FC<{ item: MediaItem; titleDefaults: TitleStyle; previewA
   const [hovered, setHovered] = useState(false);
   const active = !cutout && (previewActive || hovered);
   const videoPreviewSource = useAnimatedVideoPreviewSource(item, active);
-  // YouTube: real motion via a muted embed on hover only (see VideoThumbnail.tsx
-  // for why an animated thumbnail isn't reliable).
+  // YouTube: bar-free card at the video's own shape; a muted preview plays on
+  // hover OR while the tile is one of the few most-visible ones (touch screens
+  // have no hover). See youtubePreview.ts.
   const youTubeId = getYouTubeId(item);
-  const ytPreview = hovered && youTubeId ? youTubePreviewSrc(youTubeId) : '';
+  const ytAspect = useYouTubeAspect(item);
+  const ytSlot = usePreviewSlot(item.id, !!youTubeId);
+  const ytPlaying = !!youTubeId && (hovered || ytSlot);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setVideoFailed(false);
   }, [item.id, videoPreviewSource]);
+
+  useEffect(() => {
+    if (ytAspect) onRatio?.(ytAspect);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ytAspect]);
+
+  // Visibility → preview-slot score: mostly-visible tiles nearest the middle
+  // of the screen win.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!youTubeId || !autoPreviewEnabled || !el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.intersectionRatio < 0.6) { reportPreviewScore(item.id, null); continue; }
+        const r = e.boundingClientRect;
+        const cx = r.left + r.width / 2 - window.innerWidth / 2;
+        const cy = r.top + r.height / 2 - window.innerHeight / 2;
+        reportPreviewScore(item.id, Math.hypot(cx, cy));
+      }
+    }, { threshold: [0, 0.6, 1] });
+    io.observe(el);
+    return () => { io.disconnect(); reportPreviewScore(item.id, null); };
+  }, [youTubeId, item.id]);
   if (item.kind === 'text') {
     const font = item.titleFont || titleDefaults.font || 'Inter';
     const size = TITLE_SIZE_PX[item.titleSize || titleDefaults.size || 'L'];
@@ -55,6 +84,7 @@ const ItemMedia: React.FC<{ item: MediaItem; titleDefaults: TitleStyle; previewA
   const thumb = item.fallbackPreview || item.previewUrl || item.fullUrl;
   return (
     <div
+      ref={rootRef}
       title={cutout ? item.title : undefined}
       className={cutout ? 'w-full h-full relative' : 'w-full h-full rounded-xl overflow-hidden bg-gray-50 relative'}
       onPointerEnter={() => setHovered(true)}
@@ -62,7 +92,9 @@ const ItemMedia: React.FC<{ item: MediaItem; titleDefaults: TitleStyle; previewA
       onFocus={() => setHovered(true)}
       onBlur={() => setHovered(false)}
     >
-      {showVideoPreview ? (
+      {youTubeId && ytAspect ? (
+        <YouTubeCard id={youTubeId} aspect={ytAspect} title={item.title} playing={ytPlaying} />
+      ) : showVideoPreview ? (
         <AnimatedVideoThumbnail
           item={item}
           sourceOverride={videoPreviewSource}
@@ -83,17 +115,6 @@ const ItemMedia: React.FC<{ item: MediaItem; titleDefaults: TitleStyle; previewA
             const el = e.currentTarget;
             if (el.naturalWidth && el.naturalHeight) onRatio?.(el.naturalWidth / el.naturalHeight);
           }}
-        />
-      )}
-      {ytPreview && (
-        // Muted autoplay embed over the poster on hover; pointer-events:none so
-        // the click still selects the card and opens the lightbox.
-        <iframe
-          src={ytPreview}
-          title={item.title || 'YouTube preview'}
-          className="absolute inset-0 w-full h-full pointer-events-none border-0"
-          allow="autoplay; encrypted-media"
-          loading="lazy"
         />
       )}
       {(showVideoPreview || item.kind === 'embed') && (
@@ -152,7 +173,9 @@ const CanvasGallery: React.FC<CanvasGalleryProps> = ({
   const box = (it: MediaItem): Box => {
     const s = seedMap.get(it.id) || { x: 0, y: 0 };
     const w = it.canvas?.w ?? seedW;
-    const ar = it.aspectRatio || ratios[it.id]; // known metadata, else measured
+    // YouTube: the measured video shape wins over saved metadata (links were
+    // all saved as 16:9, including 4:3 videos and Shorts).
+    const ar = it.provider === 'youtube' ? ratios[it.id] || it.aspectRatio : it.aspectRatio || ratios[it.id];
     const h = it.canvas?.h ?? (it.kind === 'text' ? 90 : w / (ar || 1));
     return { x: it.canvas?.x ?? s.x, y: it.canvas?.y ?? s.y, w, h };
   };
